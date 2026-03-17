@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Calendar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+<style>
+:root {
+  --bg:       #080808;
+  --surface:  #111111;
+  --border:   #1e1e1e;
+  --border2:  #2a2a2a;
+  --accent:   #c8f135;
+  --red:      #ff4d3a;
+  --text:     #efefef;
+  --muted:    #4a4a4a;
+  --muted2:   #2e2e2e;
+  --font-d:   'Syne', sans-serif;
+  --font-m:   'DM Mono', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin:0; padding:0; }
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-m);
+  overflow: hidden;
+}
+
+/* ── TOP BAR ── */
+#topbar {
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+#topbar-left { display:flex; align-items:baseline; gap:12px; }
+#today-label {
+  font-family: var(--font-d);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+#today-date {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#live-clock {
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 0.06em;
+  font-weight: 500;
+}
+#auth-btn {
+  background: var(--accent);
+  color: #000;
+  border: none;
+  border-radius: 3px;
+  padding: 7px 15px;
+  font-family: var(--font-m);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+#auth-btn:hover { opacity: 0.8; }
+#auth-btn.signed-in {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border2);
+  animation: none;
+}
+@keyframes pulse {
+  0%,100% { box-shadow: 0 0 0 0 rgba(200,241,53,0.35); }
+  60%      { box-shadow: 0 0 0 7px rgba(200,241,53,0); }
+}
+#auth-btn:not(.signed-in) { animation: pulse 2.8s infinite; }
+
+/* ── MAIN LAYOUT ── */
+#main {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 54px);
+}
+
+/* ══════════════════════════════
+   TOP PANEL — vertical timeline
+══════════════════════════════ */
+#panel-today {
+  flex: 0 0 56%;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 2px solid var(--border2);
+  overflow: hidden;
+}
+#panel-today-header {
+  padding: 12px 22px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.section-label {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#event-count { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; }
+
+#timeline-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 16px 20px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border2) transparent;
+}
+#timeline-scroll::-webkit-scrollbar { width: 3px; }
+#timeline-scroll::-webkit-scrollbar-thumb { background: var(--border2); }
+
+#timeline-inner {
+  position: relative;
+  margin-left: 16px;
+}
+
+/* hour rows */
+.hour-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+}
+.hour-label {
+  width: 48px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.05em;
+  text-align: right;
+  padding-right: 11px;
+  padding-top: 1px;
+  line-height: 1;
+}
+.hour-line {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  margin-top: 5px;
+}
+.hour-line.noon { background: var(--border2); }
+
+/* event blocks */
+.t-event {
+  position: absolute;
+  left: 52px;
+  right: 4px;
+  border-radius: 3px;
+  padding: 7px 12px;
+  cursor: default;
+  transition: filter 0.15s, transform 0.1s;
+  overflow: hidden;
+}
+.t-event:hover { filter: brightness(1.2); transform: translateX(1px); }
+.t-event-title {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+.t-event-time {
+  font-size: 11px;
+  opacity: 0.72;
+  margin-top: 3px;
+  letter-spacing: 0.04em;
+}
+.t-event-loc {
+  font-size: 11px;
+  opacity: 0.55;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* now line */
+#now-line {
+  position: absolute;
+  left: 40px;
+  right: 0;
+  height: 2px;
+  background: var(--red);
+  z-index: 20;
+  pointer-events: none;
+}
+#now-line::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px rgba(255,77,58,0.2);
+}
+#now-time-tag {
+  position: absolute;
+  right: 6px;
+  top: -8px;
+  font-size: 8px;
+  color: var(--red);
+  letter-spacing: 0.06em;
+  background: var(--bg);
+  padding: 0 3px;
+}
+
+/* free time label */
+.free-label {
+  position: absolute;
+  left: 52px;
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+/* ══════════════════════════════
+   BOTTOM PANEL — 5-day agenda
+══════════════════════════════ */
+#panel-agenda {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#panel-agenda-header {
+  padding: 12px 22px 8px;
+  flex-shrink: 0;
+}
+
+#agenda-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 22px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border2) transparent;
+}
+#agenda-scroll::-webkit-scrollbar { width: 3px; }
+#agenda-scroll::-webkit-scrollbar-thumb { background: var(--border2); }
+
+.agenda-day { margin-bottom: 16px; }
+.agenda-day-header {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.agenda-day-name {
+  font-family: var(--font-d);
+  font-size: 13px;
+  font-weight: 700;
+}
+.agenda-day-date { font-size: 9px; color: var(--muted); letter-spacing: 0.12em; }
+.agenda-day-count { margin-left: auto; font-size: 9px; color: var(--muted); }
+
+.agenda-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  margin-bottom: 2px;
+  transition: background 0.12s;
+  cursor: default;
+}
+.agenda-event:hover { background: var(--surface); }
+.agenda-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.agenda-body { flex: 1; min-width: 0; }
+.agenda-title {
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+}
+.agenda-meta {
+  font-size: 9px;
+  color: var(--muted);
+  margin-top: 1px;
+  letter-spacing: 0.03em;
+}
+.agenda-no-events {
+  font-size: 10px;
+  color: var(--muted);
+  padding: 4px 0 4px 16px;
+  font-style: italic;
+  opacity: 0.6;
+}
+
+/* status toast */
+#status-msg {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  font-size: 10px;
+  padding: 8px 16px;
+  border-radius: 3px;
+  letter-spacing: 0.08em;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+  z-index: 999;
+  white-space: nowrap;
+}
+#status-msg.show { opacity: 1; }
+
+/* demo badge */
+#demo-badge {
+  display: inline-block;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid rgba(200,241,53,0.3);
+  padding: 2px 6px;
+  border-radius: 2px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div id="topbar-left">
+    <span id="today-label">TODAY</span>
+    <span id="today-date"></span>
+    <span id="demo-badge">demo</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:18px;">
+    <span id="live-clock"></span>
+    <button id="auth-btn" onclick="handleAuth()">Connect Outlook</button>
+  </div>
+</div>
+
+<div id="main">
+  <div id="panel-today">
+    <div id="panel-today-header">
+      <span class="section-label">Today's Schedule</span>
+      <span id="event-count"></span>
+    </div>
+    <div id="timeline-scroll">
+      <div id="timeline-inner"></div>
+    </div>
+  </div>
+
+  <div id="panel-agenda">
+    <div id="panel-agenda-header">
+      <span class="section-label">Coming Up &mdash; Next 5 Days</span>
+    </div>
+    <div id="agenda-scroll"></div>
+  </div>
+</div>
+
+<div id="status-msg"></div>
+
+<script>
+// ─── MSAL CONFIG ───────────────────────────────
+// Replace YOUR_CLIENT_ID_HERE with your Azure App Registration client ID
+const CLIENT_ID = "YOUR_CLIENT_ID_HERE";
+const MSAL_CONFIG = {
+  auth: {
+    clientId: CLIENT_ID,
+    authority: "https://login.microsoftonline.com/common",
+    redirectUri: window.location.href.split('?')[0].split('#')[0]
+  },
+  cache: { cacheLocation: "localStorage" }
+};
+const SCOPES = ["Calendars.Read", "User.Read"];
+let msalInstance = null, account = null;
+
+// ─── COLORS ────────────────────────────────────
+const PALETTE = [
+  { bg:"rgba(200,241,53,0.13)",  border:"#c8f135", dot:"#c8f135",  text:"#c8f135"  },
+  { bg:"rgba(80,160,255,0.13)",  border:"#50a0ff", dot:"#50a0ff",  text:"#50a0ff"  },
+  { bg:"rgba(255,155,50,0.13)",  border:"#ff9b32", dot:"#ff9b32",  text:"#ff9b32"  },
+  { bg:"rgba(255,77,58,0.12)",   border:"#ff4d3a", dot:"#ff4d3a",  text:"#ff4d3a"  },
+  { bg:"rgba(180,120,255,0.13)", border:"#b478ff", dot:"#b478ff",  text:"#b478ff"  },
+];
+const colorOf = ev => {
+  const key = ev.calendar || ev.category || ev.title || "";
+  let h = 5381;
+  for (let i=0;i<key.length;i++) h=((h<<5)+h+key.charCodeAt(i))>>>0;
+  return PALETTE[h % PALETTE.length];
+};
+
+// ─── HELPERS ───────────────────────────────────
+const DAYS  = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const MONTHS= ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function fmt12(d) {
+  let h=d.getHours(), m=d.getMinutes(), ap=h<12?'AM':'PM';
+  h=h%12||12;
+  return `${h}:${String(m).padStart(2,'0')} ${ap}`;
+}
+function fmtDur(s,e) {
+  const mins=Math.round((e-s)/60000);
+  if(mins<60) return `${mins}m`;
+  const h=Math.floor(mins/60), r=mins%60;
+  return r?`${h}h ${r}m`:`${h}h`;
+}
+
+// ─── TIMELINE CONFIG ───────────────────────────
+const HR_START=7, HR_END=20, PX_HR=90, MIN_H=28;
+function timeY(d){ return (d.getHours()+d.getMinutes()/60-HR_START)*PX_HR; }
+
+// ─── DEMO DATA ─────────────────────────────────
+function demoEvents() {
+  const now=new Date(), base=new Date(now);
+  base.setSeconds(0,0);
+  const ev=(od,h,m,dur,title,loc,cat)=>{
+    const s=new Date(base); s.setDate(s.getDate()+od); s.setHours(h,m,0,0);
+    const e=new Date(s); e.setMinutes(e.getMinutes()+dur);
+    return {title,start:s,end:e,location:loc||'',category:cat||0,_demo:true};
+  };
+  return [
+    ev(0,8,0, 30, "Morning Standup",           "Teams",         "ops"),
+    ev(0,9,0, 60, "Crystal Window — AIG Call", "Conference Rm", "crystal"),
+    ev(0,10,30,45,"Syngenta Prep",              "Office",        "syngenta"),
+    ev(0,12,0, 60,"Lunch",                      "Fraunces Tavern","personal"),
+    ev(0,14,0, 90,"IBM Discovery Review",       "Zoom",          "ibm"),
+    ev(0,16,0, 30,"Client Update — Frontier",   "Teams",         "frontier"),
+    ev(0,17,30,30,"End of Day Review",           "",              "ops"),
+    ev(1,9,0,  60,"Sabre v. Zurich — Brief",    "Office",        "sabre"),
+    ev(1,11,0, 45,"HealthEZ Strategy",          "Zoom",          "healthez"),
+    ev(1,14,30,60,"Mediation Prep",             "Conference Rm", "syngenta"),
+    ev(2,9,30, 30,"Syngenta Oral Arg Prep",     "Office",        "syngenta"),
+    ev(2,11,0,120,"Court Appearance",           "SDNY Rm 14B",   "court"),
+    ev(2,15,0, 45,"IBM Interrogatory Review",   "Zoom",          "ibm"),
+    ev(3,9,0,  60,"Weekly Team Meeting",        "Conference Rm", "ops"),
+    ev(3,13,0, 90,"Crystal Window — Deposition","Zoom",          "crystal"),
+    ev(3,16,0, 30,"Admin / Time Entries",       "Office",        "ops"),
+    ev(4,9,30, 45,"Frontier Coverage Review",   "Teams",         "frontier"),
+    ev(4,11,0, 60,"New Matter Intake",          "Office",        "ops"),
+    ev(4,15,30,30,"Weekly Wrap-up",             "Teams",         "ops"),
+    ev(5,9,0,  60,"Sabre Briefing — Final",     "Office",        "sabre"),
+    ev(5,14,0, 60,"HealthEZ Settlement Call",   "Zoom",          "healthez"),
+  ];
+}
+
+// ─── RENDER TIMELINE ───────────────────────────
+function renderTimeline(events) {
+  const inner=document.getElementById('timeline-inner');
+  inner.innerHTML='';
+  const totalH=(HR_END-HR_START)*PX_HR;
+  inner.style.height=totalH+'px';
+
+  // hour grid lines
+  for(let h=HR_START;h<=HR_END;h++){
+    const y=(h-HR_START)*PX_HR;
+    const row=document.createElement('div');
+    row.className='hour-row';
+    row.style.top=y+'px';
+    const lbl=h===12?'NOON':h<12?`${h}A`:`${h-12}P`;
+    row.innerHTML=`<span class="hour-label">${lbl}</span><div class="hour-line${h===12?' noon':''}"></div>`;
+    inner.appendChild(row);
+  }
+
+  const now=new Date();
+  const todayEvs=events.filter(ev=>{
+    const d=ev.start;
+    return d.getFullYear()===now.getFullYear()&&
+           d.getMonth()===now.getMonth()&&
+           d.getDate()===now.getDate()&&
+           d.getHours()>=HR_START&&d.getHours()<HR_END;
+  }).sort((a,b)=>a.start-b.start);
+
+  const cnt=document.getElementById('event-count');
+  cnt.textContent=todayEvs.length?`${todayEvs.length} event${todayEvs.length>1?'s':''}`:' ';
+
+  // free-time gap labels
+  let lastEnd=new Date(now); lastEnd.setHours(HR_START,0,0,0);
+  todayEvs.forEach(ev=>{
+    const gapMin=(ev.start-lastEnd)/60000;
+    if(gapMin>=50){
+      const midY=timeY(lastEnd)+(timeY(ev.start)-timeY(lastEnd))/2-5;
+      if(midY>10&&midY<totalH-10){
+        const fl=document.createElement('div');
+        fl.className='free-label';
+        fl.style.top=midY+'px';
+        fl.textContent=gapMin>=60?`${Math.round(gapMin/60*10)/10}h open`:`${Math.round(gapMin)}m open`;
+        inner.appendChild(fl);
+      }
+    }
+    if(ev.end>lastEnd) lastEnd=ev.end;
+  });
+
+  // simple column layout for overlaps
+  todayEvs.forEach((ev,i)=>{
+    let col=0,ncols=1;
+    const overlaps=todayEvs.filter((e2,j)=>j!==i&&e2.start<ev.end&&e2.end>ev.start);
+    if(overlaps.length){
+      ncols=overlaps.length+1;
+      const usedCols=overlaps.map(e2=>e2._col||0);
+      while(usedCols.includes(col)) col++;
+    }
+    ev._col=col; ev._ncols=ncols;
+  });
+
+  todayEvs.forEach(ev=>{
+    const c=colorOf(ev);
+    const y=timeY(ev.start);
+    const h=Math.max(MIN_H,timeY(ev.end)-y-2);
+    const ncols=ev._ncols||1, col=ev._col||0;
+
+    const el=document.createElement('div');
+    el.className='t-event';
+    if(ncols>1){
+      const w=`calc((100% - 56px)/${ncols} - 4px)`;
+      const left=`calc(52px + ${col}*(100% - 56px)/${ncols})`;
+      el.style.cssText=`top:${y+1}px;height:${h}px;background:${c.bg};border-left:2px solid ${c.border};left:${left};width:${w};`;
+    } else {
+      el.style.cssText=`top:${y+1}px;height:${h}px;background:${c.bg};border-left:2px solid ${c.border};left:52px;right:4px;`;
+    }
+    el.innerHTML=`<div class="t-event-title" style="color:${c.text}">${ev.title}</div>${h>30?`<div class="t-event-time">${fmt12(ev.start)} &middot; ${fmtDur(ev.start,ev.end)}</div>`:''}${h>48&&ev.location?`<div class="t-event-loc">${ev.location}</div>`:''}`;
+    inner.appendChild(el);
+  });
+
+  // NOW indicator
+  const ny=timeY(now);
+  if(ny>=0&&ny<=totalH){
+    const nl=document.createElement('div');
+    nl.id='now-line';
+    nl.style.top=ny+'px';
+    nl.innerHTML=`<span id="now-time-tag">${fmt12(now)}</span>`;
+    inner.appendChild(nl);
+    setTimeout(()=>{
+      const sc=document.getElementById('timeline-scroll');
+      sc.scrollTop=Math.max(0,ny-90);
+    },120);
+  }
+}
+
+// ─── RENDER AGENDA ─────────────────────────────
+function renderAgenda(events) {
+  const container=document.getElementById('agenda-scroll');
+  container.innerHTML='';
+  const now=new Date();
+  const todayMid=new Date(now); todayMid.setHours(0,0,0,0);
+
+  for(let d=1;d<=5;d++){
+    const ds=new Date(todayMid); ds.setDate(ds.getDate()+d);
+    const de=new Date(ds); de.setDate(de.getDate()+1);
+    const dayEvs=events.filter(ev=>ev.start>=ds&&ev.start<de).sort((a,b)=>a.start-b.start);
+    const isWE=ds.getDay()===0||ds.getDay()===6;
+
+    const div=document.createElement('div');
+    div.className='agenda-day';
+    div.innerHTML=`<div class="agenda-day-header">
+      <span class="agenda-day-name" style="${isWE?'color:var(--muted)':''}">${DAYS[ds.getDay()]}</span>
+      <span class="agenda-day-date">${MONTHS[ds.getMonth()]} ${ds.getDate()}</span>
+      <span class="agenda-day-count">${dayEvs.length?dayEvs.length+(dayEvs.length>1?' events':' event'):''}</span>
+    </div>`;
+
+    if(!dayEvs.length){
+      div.innerHTML+=`<div class="agenda-no-events">No events</div>`;
+    } else {
+      dayEvs.forEach(ev=>{
+        const c=colorOf(ev);
+        const meta=[ev.isAllDay?'All day':fmt12(ev.start)+' – '+fmt12(ev.end)];
+        if(ev.location) meta.push(ev.location);
+        const row=document.createElement('div');
+        row.className='agenda-event';
+        row.innerHTML=`<div class="agenda-dot" style="background:${c.dot}"></div>
+          <div class="agenda-body">
+            <div class="agenda-title">${ev.title}</div>
+            <div class="agenda-meta">${meta.join(' · ')}</div>
+          </div>`;
+        div.appendChild(row);
+      });
+    }
+    container.appendChild(div);
+  }
+}
+
+// ─── CLOCK ─────────────────────────────────────
+function updateClock(){
+  const now=new Date();
+  document.getElementById('live-clock').textContent=fmt12(now);
+  document.getElementById('today-date').textContent=
+    `${DAYS[now.getDay()].toUpperCase()} · ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+  const nl=document.getElementById('now-line');
+  const nt=document.getElementById('now-time-tag');
+  if(nl){ nl.style.top=timeY(now)+'px'; if(nt) nt.textContent=fmt12(now); }
+}
+
+// ─── AUTH ──────────────────────────────────────
+async function handleAuth(){
+  if(account){
+    await msalInstance.logoutPopup();
+    account=null;
+    document.getElementById('auth-btn').textContent='Connect Outlook';
+    document.getElementById('auth-btn').classList.remove('signed-in');
+    document.getElementById('demo-badge').style.display='';
+    loadDemo(); return;
+  }
+  if(!msalInstance){ showStatus('Add your Azure Client ID to enable Outlook sync'); return; }
+  try{
+    const r=await msalInstance.loginPopup({scopes:SCOPES});
+    account=r.account;
+    document.getElementById('auth-btn').textContent=account.username;
+    document.getElementById('auth-btn').classList.add('signed-in');
+    document.getElementById('demo-badge').style.display='none';
+    await loadGraph();
+  }catch(e){ showStatus('Sign-in cancelled'); }
+}
+
+async function getToken(){
+  try{ return (await msalInstance.acquireTokenSilent({scopes:SCOPES,account})).accessToken; }
+  catch{ return (await msalInstance.acquireTokenPopup({scopes:SCOPES})).accessToken; }
+}
+
+async function loadGraph(){
+  showStatus('Loading calendar…');
+  try{
+    const tok=await getToken();
+    const now=new Date();
+    const s=new Date(now); s.setHours(0,0,0,0);
+    const e=new Date(s); e.setDate(e.getDate()+6);
+    const url=`https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${s.toISOString()}&endDateTime=${e.toISOString()}&$top=150&$select=subject,start,end,location,categories,isAllDay&$orderby=start/dateTime`;
+    const res=await fetch(url,{headers:{Authorization:`Bearer ${tok}`}});
+    if(!res.ok) throw new Error(await res.text());
+    const data=await res.json();
+    const evs=(data.value||[]).map(ev=>({
+      title:    ev.subject||'(No title)',
+      start:    new Date(ev.start.dateTime?(ev.start.dateTime.endsWith('Z')?ev.start.dateTime:ev.start.dateTime+'Z'):ev.start.date),
+      end:      new Date(ev.end.dateTime?(ev.end.dateTime.endsWith('Z')?ev.end.dateTime:ev.end.dateTime+'Z'):ev.end.date),
+      location: ev.location?.displayName||'',
+      isAllDay: ev.isAllDay,
+      calendar: (ev.categories||[])[0]||'',
+    }));
+    renderTimeline(evs);
+    renderAgenda(evs);
+    showStatus('');
+  }catch(err){
+    showStatus('Error: '+err.message);
+  }
+}
+
+function loadDemo(){
+  const evs=demoEvents();
+  renderTimeline(evs);
+  renderAgenda(evs);
+}
+
+// ─── STATUS TOAST ──────────────────────────────
+let _st=null;
+function showStatus(msg){
+  const el=document.getElementById('status-msg');
+  el.textContent=msg||'';
+  el.classList.toggle('show',!!msg);
+  clearTimeout(_st);
+  if(msg) _st=setTimeout(()=>el.classList.remove('show'),4500);
+}
+
+// ─── INIT ──────────────────────────────────────
+document.addEventListener('DOMContentLoaded',()=>{
+  if(!CLIENT_ID.includes('YOUR_CLIENT')){
+    try{
+      msalInstance=new msal.PublicClientApplication(MSAL_CONFIG);
+      const accts=msalInstance.getAllAccounts();
+      if(accts.length){
+        account=accts[0];
+        document.getElementById('auth-btn').textContent=account.username;
+        document.getElementById('auth-btn').classList.add('signed-in');
+        document.getElementById('demo-badge').style.display='none';
+        loadGraph();
+      } else { loadDemo(); }
+    }catch{ loadDemo(); }
+  } else { loadDemo(); }
+  updateClock();
+  setInterval(updateClock,30000);
+});
+</script>
+</body>
+</html>
